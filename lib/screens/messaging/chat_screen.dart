@@ -144,7 +144,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (mediaUrl != null) 'media_url': mediaUrl,
         if (mediaType != null) 'media_type': mediaType,
       });
-      await NotificationService.send(
+      await NotificationService.notify(
         type: 'message',
         actorId: user.id,
         targetUserId: widget.otherUserId,

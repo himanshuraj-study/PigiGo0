@@ -8,6 +8,8 @@ import 'post_detail_screen.dart';
 import '../messaging/dm_list_screen.dart';
 import 'search_screen.dart';
 import 'video_player_screen.dart';
+import '../notifications/notifications_screen.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/user_avatar.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -30,11 +32,64 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _isFetchingMore = false;
   final ScrollController _scrollController = ScrollController();
 
+  int _unreadNotificationsCount = 0;
+  int _unreadMessagesCount = 0;
+
   @override
   void initState() {
     super.initState();
     _fetchPosts();
+    _fetchUnreadNotifications();
     _scrollController.addListener(_onScroll);
+  }
+
+  Future<void> _fetchUnreadNotifications() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+
+    // Count unread in-app notifications (likes, comments, follows, etc.)
+    try {
+      final notifRes = await supabase
+          .from('notifications')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('is_read', false)
+          .neq('type', 'message'); // exclude messages — counted separately below
+      if (mounted) {
+        setState(() {
+          _unreadNotificationsCount = (notifRes as List).length;
+        });
+      }
+    } catch (_) {}
+
+    // Count unread messages by querying messages table directly.
+    // This works for ALL messages regardless of app version.
+    try {
+      // Get all conversation IDs the user is part of
+      final convRes = await supabase
+          .from('conversations')
+          .select('id, last_message_at')
+          .or('participant1_id.eq.${user.id},participant2_id.eq.${user.id}');
+
+      final conversations = List<Map<String, dynamic>>.from(convRes);
+      if (conversations.isEmpty) return;
+
+      final convIds = conversations.map((c) => c['id']).toList();
+
+      // Count messages not sent by the current user across all conversations
+      final msgRes = await supabase
+          .from('messages')
+          .select('id')
+          .inFilter('conversation_id', convIds)
+          .neq('sender_id', user.id)
+          .eq('deleted', false);
+
+      if (mounted) {
+        setState(() {
+          _unreadMessagesCount = (msgRes as List).length;
+        });
+      }
+    } catch (_) {}
   }
 
   @override
@@ -51,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _fetchPosts() async {
+    _fetchUnreadNotifications();
     try {
       final user = supabase.auth.currentUser;
       final response = await supabase
@@ -172,6 +228,16 @@ class _HomeScreenState extends State<HomeScreen> {
           'user_id': user.id,
           'post_id': postId,
         });
+
+        final postAuthorId = _posts[idx]['author_id']?.toString();
+        if (postAuthorId != null && postAuthorId != user.id) {
+          NotificationService.notify(
+            type: 'like',
+            actorId: user.id,
+            targetUserId: postAuthorId,
+            postId: postId,
+          );
+        }
       }
       await supabase.from('posts').update({
         'likes_count': newLikes,
@@ -268,10 +334,47 @@ class _HomeScreenState extends State<HomeScreen> {
               fontSize: 20),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined,
-                color: Colors.white),
-            onPressed: () {},
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.notifications_outlined,
+                    color: Colors.white),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => const NotificationsScreen(),
+                    ),
+                  ).then((_) => _fetchUnreadNotifications());
+                },
+              ),
+              if (_unreadNotificationsCount > 0)
+                Positioned(
+                  right: 6,
+                  top: 6,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 16,
+                      minHeight: 16,
+                    ),
+                    child: Text(
+                      '$_unreadNotificationsCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ],
       ),
@@ -338,7 +441,8 @@ class _HomeScreenState extends State<HomeScreen> {
           if (index == 2) {
             Navigator.push(context,
                 MaterialPageRoute(
-                    builder: (context) => const DmListScreen()));
+                    builder: (context) => const DmListScreen()))
+                .then((_) => _fetchUnreadNotifications());
           }
           if (index == 3) {
             Navigator.push(context,
@@ -350,14 +454,33 @@ class _HomeScreenState extends State<HomeScreen> {
         selectedItemColor: Colors.white,
         unselectedItemColor: Colors.grey,
         type: BottomNavigationBarType.fixed,
-        items: const [
-          BottomNavigationBarItem(
+        items: [
+          const BottomNavigationBarItem(
               icon: Icon(Icons.home), label: ''),
-          BottomNavigationBarItem(
+          const BottomNavigationBarItem(
               icon: Icon(Icons.search), label: ''),
           BottomNavigationBarItem(
-              icon: Icon(Icons.chat_bubble_outline), label: ''),
-          BottomNavigationBarItem(
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const Icon(Icons.chat_bubble_outline),
+                  if (_unreadMessagesCount > 0)
+                    Positioned(
+                      right: -2,
+                      top: -2,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: Colors.red,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              label: ''),
+          const BottomNavigationBarItem(
               icon: Icon(Icons.person_outline), label: ''),
         ],
       ),

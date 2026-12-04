@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../services/notification_service.dart';
 import '../../widgets/user_avatar.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -91,6 +92,12 @@ class _SearchScreenState extends State<SearchScreen> {
 
       await supabase.rpc('increment_followers', params: {'user_id': targetUserId});
       await supabase.rpc('increment_following', params: {'user_id': user.id});
+
+      NotificationService.notify(
+        type: 'follow',
+        actorId: user.id,
+        targetUserId: targetUserId,
+      );
     }
   }
 

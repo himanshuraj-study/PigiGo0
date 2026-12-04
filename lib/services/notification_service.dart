@@ -135,6 +135,37 @@ class NotificationService {
     await _messaging.deleteToken();
   }
 
+  /// Call this anywhere to create an in-app notification record and send FCM push.
+  static Future<void> notify({
+    required String type,       // 'like', 'comment', 'follow', 'follow_request', 'message'
+    required String actorId,    // who did the action
+    required String targetUserId, // recipient of notification
+    String? postId,             // optional, for like/comment
+  }) async {
+    if (actorId == targetUserId) return;
+
+    try {
+      final supabase = Supabase.instance.client;
+      await supabase.from('notifications').insert({
+        'user_id': targetUserId,
+        'actor_id': actorId,
+        'type': type,
+        if (postId != null) 'post_id': postId,
+        'is_read': false,
+      });
+    } catch (e) {
+      debugPrint("Failed to insert notification record: $e");
+    }
+
+    // Trigger FCM push notification
+    send(
+      type: type,
+      actorId: actorId,
+      targetUserId: targetUserId,
+      postId: postId,
+    );
+  }
+
   /// Call this anywhere to trigger a push notification via Edge Function.
   /// Fire-and-forget — notification failure never crashes the main action.
   static Future<void> send({

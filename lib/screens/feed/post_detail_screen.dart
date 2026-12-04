@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import '../../services/notification_service.dart';
 
 class PostDetailScreen extends StatefulWidget {
   final Map<String, dynamic> post;
@@ -80,6 +81,16 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
             .from('posts')
             .update({'likes_count': newCount}).eq('id', widget.post['id']);
         if (mounted) setState(() { _isLiked = true; _likesCount = newCount; });
+
+        final postAuthorId = widget.post['author_id']?.toString();
+        if (postAuthorId != null && postAuthorId != user.id) {
+          NotificationService.notify(
+            type: 'like',
+            actorId: user.id,
+            targetUserId: postAuthorId,
+            postId: widget.post['id'].toString(),
+          );
+        }
       }
     } catch (e) {
       // Revert state on error
@@ -117,6 +128,17 @@ class _PostDetailScreenState extends State<PostDetailScreen> {
       await supabase.from('posts').update({
         'comments_count': _comments.length + 1,
       }).eq('id', widget.post['id']);
+
+      final postAuthorId = widget.post['author_id']?.toString();
+      if (postAuthorId != null && postAuthorId != user.id) {
+        NotificationService.notify(
+          type: 'comment',
+          actorId: user.id,
+          targetUserId: postAuthorId,
+          postId: widget.post['id'].toString(),
+        );
+      }
+
       _commentController.clear();
       await _fetchComments();
     } finally {
