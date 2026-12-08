@@ -146,4 +146,6 @@ All PostgreSQL tables enforce **Row Level Security (RLS)**:
 * Messages and conversations are restricted to conversation participants.
 * Likes and follows are inserted and deleted strictly under the authenticated user's session identifier.
 
+Thank you
+
 ---
